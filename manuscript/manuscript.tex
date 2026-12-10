@@ -1,0 +1,1007 @@
+% Taylor & Francis Interact layout (Chicago author-date)
+% Compile: pdflatex -> bibtex -> pdflatex -> pdflatex
+\documentclass[]{interact}
+
+\usepackage{epstopdf}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{subfigure}
+\usepackage{url}
+\usepackage{natbib}
+\bibpunct[, ]{(}{)}{;}{a}{}{,}
+\renewcommand\bibfont{\fontsize{10}{12}\selectfont}
+
+\setlength{\emergencystretch}{3em}
+
+\begin{document}
+
+\articletype{Research Article}
+
+\title{A reusable pre-deployment audit for risk-stratification AI:
+composing clinical-prediction standards with distributional, recourse and
+governance readouts}
+
+\author{
+\name{Eun Jin Jung\textsuperscript{a} and Munil Yang\textsuperscript{b}\thanks{CONTACT Munil Yang. Email: miyang@ips.or.kr}}
+\affil{\textsuperscript{a}Department of Food Regulatory Science, Korea University, Sejong, Republic of Korea; \textsuperscript{b}Institute for Industrial Policy Studies, Seoul, Republic of Korea}
+}
+
+\maketitle
+
+\begin{abstract}
+Governance of machine-learning (ML) risk stratification in health and social
+care has concentrated on post-deployment monitoring, leaving two methodological
+gaps: how to audit such a system before deployment, and how to quantify
+the distributional consequences of the flagging it produces. We develop a
+reusable, pre-deployment auditing method for AI-based risk stratification. The
+method composes established clinical-prediction standards (calibration,
+discrimination, decision-curve analysis, out-of-time validation) with three
+additions that convert development reporting into an inspectable audit: a
+regression-based readout of who is flagged and for whom the score is least
+accurate by socioeconomic stratum; a feasibility-constrained evaluation of
+counterfactual recourse; and a stage-by-stage mapping to information-governance
+obligations. We instantiate the method on 23{,}104 adults from the Korea
+National Health and Nutrition Examination Survey (2020--2024), building
+sex-stratified gradient-boosted classifiers of prevalent diabetes status and
+auditing them end to end as a worked example. The case study shows that the
+audit is feasible and that its outputs are decision-ready, while the fitted
+model is population-specific by construction. The contribution is the audit
+structure, which transfers across outcomes and health systems even though the
+model does not; the diabetes application demonstrates, rather than bounds, its
+scope.
+\end{abstract}
+
+\begin{keywords}
+Clinical AI governance; algorithmovigilance; risk stratification; counterfactual
+recourse; model calibration; pre-deployment audit
+\end{keywords}
+
+%%=========================== INTRODUCTION ===========================
+\section{Introduction}\label{sec:intro}
+
+Machine-learning models increasingly classify individual risk across health and
+social care, from clinical decision support and hospital-readmission triage to
+the targeting of preventive engagement, home-visit prioritisation and
+social-care caseload management. In each of these settings a score is used to
+decide who receives finite attention first, so the model does not merely
+describe risk but allocates a scarce resource across a population. As these
+systems move toward deployment, attention has turned to their governance: model
+cards, risk tiering, post-deployment drift monitoring, incident reporting, and
+the emerging practice of algorithmovigilance, the systematic, ongoing
+surveillance of a deployed algorithm's safety and performance, by analogy with
+pharmacovigilance \citep{Embi2021}. Yet this governance agenda is
+overwhelmingly post-deployment. Two questions remain comparatively neglected:
+how can a health or social-care system audit a risk-stratification model
+before it is deployed, assembling the evidence a safety case requires;
+and how are the benefits and burdens of being flagged distributed across the
+population the model will act on? A system can be well calibrated in aggregate
+and still allocate scrutiny and classification error unevenly across social
+groups, so that aggregate adequacy coexists with subgroup harm
+\citep{Obermeyer2019,ChenEthical2021}.
+
+The distinction matters because pre-deployment is the last point at which a
+deploying organisation retains full control. Once a tool is authorised, changing
+its operating threshold, its feature set, or the population it is applied to
+becomes a change-control event, and the individuals it has already flagged or
+passed over have already been affected. An audit conducted before authorisation
+is therefore not merely an earlier version of post-deployment monitoring; it is
+the step at which the evidence needed to decide whether to deploy, and
+for whom, is assembled while that decision is still open. This is the
+step the present paper addresses.
+
+The informatics state of the art addresses parts of this problem but not the
+whole. Reporting standards such as TRIPOD and its AI update specify what a
+prediction-model study must disclose \citep{Collins2015,Collins2024}; roadmaps
+for responsible ML in health care set out the life-cycle of safe translation
+\citep{Wiens2019,Topol2019}; and end-user communication artefacts such as
+``Model Facts'' labels standardise how a validated model is presented at the
+point of care \citep{Sendak2020}. These are, respectively, a development
+checklist, a process roadmap, and a deployment-time label. Alongside them, a
+substantial literature on interpretability and recourse has produced methods for
+explaining individual predictions, from local attribution
+\citep{Ribeiro2016,Lundberg2017,Guidotti2018,Arrieta2020} to actionable
+counterfactuals \citep{Wachter2017,Mothilal2020,Ustun2019,Russell2019}, and a
+parallel literature on algorithmic fairness has formalised group-level criteria
+for equitable scoring \citep{Rajkomar2018,Obermeyer2019,Mittelstadt2016}.
+
+Closest to our purpose is a small but influential body of work on auditing as a
+distinct governance activity. The medical algorithmic audit guides an auditor
+through the error modes of a specific clinical task and argues that safety
+monitoring is a shared responsibility of developers and deploying users
+\citep{Liu2022MedicalAudit}; internal, end-to-end auditing frameworks from the
+accountability literature embed audit artefacts across the development
+life-cycle so that harms can be anticipated before release
+\citep{Raji2020}; and health-equity-across-the-life-cycle frameworks ask
+deploying organisations to evaluate, stage by stage, how a candidate tool might
+affect equity \citep{Thomasian2021}. These establish that pre-deployment
+auditing is both necessary and organisationally feasible. What they stop short
+of supplying, and what the present method adds, is a single, reproducible
+instrument that (i) is computed entirely from the held-out predictions a
+development team already generates, (ii) emits quantitative, per-subgroup
+readouts rather than a qualitative checklist, and (iii) screens individual
+recourse for feasibility and binds every stage to concrete
+information-governance obligations. Each existing component is valuable; what is
+missing is an executable audit that a deploying organisation can run on a
+specific candidate model before authorising it, that assembles these components
+into per-subgroup evidence on the two questions above, and that hands its output
+to the post-deployment monitoring the standards already assume. This is the gap
+our method addresses, and it is the kind of generalisable method for applying
+existing techniques to a class of biomedical problems that is of interest to
+health-informatics practice \citep{Vayena2018,Vokinger2021}.
+
+Our method is deliberately a composition rather than a new algorithm. The
+informatics contribution lies in binding accepted techniques into a single,
+reproducible, inspectable instrument aimed at the pre-authorisation decision, and
+in adding the three readouts that this decision needs but that no existing
+component supplies on its own: a distributional-incidence readout, a
+feasibility-screened recourse step, and a governance mapping. The diabetes case
+study is an instantiation that exercises every stage of the audit end to end; it
+demonstrates the method and surfaces concrete, decision-relevant weaknesses in a
+specific model, but it does not bound the method's scope.
+
+A central lesson of health informatics is that well-intentioned interventions
+can worsen inequality when their burdens fall unevenly
+\citep{Veinot2018,Sieck2021}. This ``intervention-generated inequality'' is
+especially salient for person-centred systems in health and social care, where
+the quantity being allocated is human attention and the people least well served
+by a mis-specified score are often those with the fewest alternative routes to
+care. Risk-stratification systems are especially exposed: they are trained on
+data that under-represent disadvantaged groups \citep{Gianfrancesco2018}, and
+they allocate attention according to a score whose accuracy may itself vary by
+group \citep{Char2018,Panch2019}. The two failure modes compound, because a
+group that is both over-flagged and less accurately scored receives attention
+that is simultaneously more frequent and less reliable. This mechanism is
+usually stated in the abstract. The audit makes it concrete and measurable:
+using a single national dataset, it quantifies, by income stratum, both who is
+flagged and for whom the score is least accurate, so that a deploying programme
+can see the two gradients before use rather than discovering them in service.
+
+Treating risk stratification as a problem of pre-deployment informatics
+governance, we make three methodological contributions. First, we present an
+auditable, pre-deployment pipeline that binds risk classification to a sequence
+of model-risk controls (calibration, decision-curve and lift analysis,
+counterfactual recourse, subgroup performance, out-of-time validation and
+boundary stability), each producing documentation a governance process can
+inspect. Second, we provide a regression-based quantification of distributional
+incidence: the groups a risk score flags most can also be those for which it
+has higher error rates and weaker discrimination, gradients the audit measures
+directly rather than asserting. Third, we give a feasibility-aware evaluation of
+recourse: counterfactuals supply the numeric targets attribution cannot, but
+enforcing anthropometric coherence roughly halves achievable reductions,
+qualifying the recourse literature's optimism \citep{Karimi2022}; we also map
+each pipeline stage to personal-information and AI-governance obligations as a
+reusable documentation template. Throughout, the audit is designed to be run by,
+and its output read by, the professionals and oversight bodies who must decide
+whether a tool is fit for their population.
+
+The remainder of the paper presents the framework and data
+(Section~\ref{sec:method}), reports the audit as instantiated on the diabetes
+case (Section~\ref{sec:results}), and discusses what pre-deployment auditing
+contributes and how it transfers across settings (Section~\ref{sec:discuss}).
+
+%%=========================== METHODS ================================
+\section{Framework, data and methods}\label{sec:method}
+
+The framework is an auditable, pre-deployment risk-stratification pipeline,
+organised as a sequence of controls: risk measurement (classification),
+reliability (calibration), prioritisation utility (decision-curve and lift
+analysis), interpretability and recourse (counterfactual explanation), and a
+documentation layer that binds each stage to personal-information and
+AI-governance obligations. The decision the pipeline supports is whether to
+flag an individual for additional review or preventive engagement, and the
+affected party is the individual, whose interests in understanding and
+contesting decisions made about their personal information the pipeline is built
+to serve.
+
+Established reporting and appraisal standards for clinical prediction models,
+namely TRIPOD and its AI update \citep{Collins2015,Collins2024} and
+risk-of-bias appraisal \citep{Steyerberg2019}, already require calibration,
+discrimination and validation to be reported, and our pipeline adopts them as
+its backbone rather than claiming them as new. What the framework adds, and
+what makes it a pre-deployment audit rather than a development checklist, is
+three things assembled into one inspectable artefact: (i) a regression-based
+readout of distributional incidence (who is flagged and for whom the score is
+least accurate) by socioeconomic stratum; (ii) a feasibility-constrained
+evaluation of recourse, so that explanations are screened for achievability,
+not only specificity; and (iii) a stage-by-stage mapping to the
+personal-information and AI-governance obligations a deploying organisation must
+satisfy. Operationally, the pipeline is intended to run once before a tool is
+authorised and again at defined re-audit points, producing documentation that
+an AI-oversight function can file as part of a safety case and revisit under
+change control; this situates the framework as the pre-deployment front end to
+post-deployment algorithmovigilance rather than a replacement for it
+(Figure~\ref{fig:workflow}).
+
+\begin{figure}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_audit_workflow.png}
+\caption{Auditable pre-deployment pipeline and its hand-off to post-deployment
+algorithmovigilance. Stages~1--5 (shaded band) adopt established reporting
+standards as a backbone; stages~3--5 are the additions that make the process an
+audit rather than a development checklist. The audit dossier feeds a human
+oversight decision; the post-deployment band and the dashed re-audit loop are
+shown for context.}
+\label{fig:workflow}
+\end{figure}
+
+\subsection{Data}
+
+We use the Korea National Health and Nutrition Examination Survey (KNHANES,
+2020--2024), an annual, nationally representative survey of the non-institutional
+Korean population combining a health interview, a nutrition survey and a health
+examination. Restricting to adults aged $\geq 19$ years and applying listwise
+deletion across the outcome and 16 predictors left 23{,}104 observations
+(9{,}999 males, 13{,}105 females; 78.7\% of adult records). Diabetes was
+defined as any of HbA1c $\geq 6.5\%$, fasting plasma glucose $\geq 126$~mg/dL,
+physician diagnosis, glucose-lowering medication or insulin, or the KNHANES
+HbA1c-based status indicator, consistent with standard diagnostic criteria
+\citep{ADA2024}. We note that a fixed HbA1c threshold of 6.5\% is not equally
+sensitive across age and ancestry, because HbA1c tends to rise with age and its
+relationship to glycaemia varies between populations. The biochemical
+component of the definition therefore carries some age- and population-dependent
+misclassification, which a deploying programme using a different outcome standard
+would need to revisit. This is a prevalent, diagnosed-inclusive definition on
+cross-sectional data; the task is therefore risk stratification of present
+diabetes status, not prediction of future incidence, and we make no prevention
+or cost-saving claims. Prevalence rises steeply with age and is higher in men at
+every working-age band (Figure~\ref{fig:prev}), the well-documented
+epidemiological pattern that motivates the sex-stratified design and that any
+fixed-fraction prioritisation rule must contend with, because the same operating
+threshold meets groups with very different base rates.
+
+The 16 predictors cover anthropometry (for example waist circumference, body
+weight, BMI), diet and nutrition (energy and macronutrient intake), lifestyle
+(physical activity, smoking, alcohol) and socioeconomic and behavioural
+indicators (household-income quartile, education, self-rated health). Each
+predictor is assigned an actionability tier of immutable (age, height, education,
+income, self-rated health), freely actionable (diet, physical activity, smoking,
+alcohol), or constrained (anthropometry, which can change but only within
+physiologically coherent bounds), and these tiers drive the counterfactual
+search in Section~\ref{sec:cf}. The full data dictionary and tier assignments
+are in the replication code. Diabetes risk in East Asian populations manifests
+at lower BMI than in European-ancestry populations because of a distinct
+body-composition and insulin-resistance profile \citep{WHO2004,Kahn2014}, so the
+numeric thresholds learned here are population-specific and models must be
+retrained before use elsewhere.
+
+Listwise deletion removed 6{,}243 of 29{,}347 adult records (21.3\%), and this
+attrition is itself patterned by income: among adults with observed income, the
+drop rate was 25.8\% in the lowest quartile against 20.0\% in the highest, so the
+complete-case sample under-represents the poorest quartile. Because the poorest
+quartile is also the stratum of greatest equity concern, this is not an
+incidental nuisance but a design feature that bears directly on the
+distributional readouts below; we therefore treat it as a stated limitation
+(Section~\ref{sec:limits}) rather than a finding, and we flag it as exactly the
+kind of data-provenance issue a pre-deployment audit should surface for a
+governance body rather than leave implicit.
+
+\begin{figure}
+\centering\includegraphics[width=0.8\linewidth]{figures/fig_prevalence_by_age_sex.png}
+\caption{Prevalent diabetes by age band and sex in the analytic sample.
+Prevalence rises steeply with age and is higher in men across the working-age
+bands, the epidemiological pattern that motivates sex-stratified modelling and
+that a fixed operating fraction must accommodate.}
+\label{fig:prev}
+\end{figure}
+
+\subsection{Risk classification and calibration}
+
+XGBoost \citep{ChenGuestrin2016} was selected from seven algorithms (XGBoost,
+CatBoost \citep{Prokhorenkova2018}, LightGBM \citep{Ke2017}, random forest,
+extra trees, SVM and a neural network), with tree ensembles tuned by Bayesian
+optimisation in Optuna \citep{Akiba2019}. Data were split per sex into
+stratified 80/20 train/test partitions, hyperparameters were tuned by 3-fold
+cross-validation on the training fold, and discrimination is reported on the
+held-out test set (Table~\ref{tab:perf}). Reporting follows TRIPOD+AI
+\citep{Collins2024}: we report discrimination, calibration, and both
+threshold-dependent and threshold-independent performance, and because the
+outcome is moderately imbalanced we report the area under the
+precision--recall curve alongside AUC, which is the more informative summary
+under class imbalance \citep{Saito2015}. Compatibility with DiCE, the
+counterfactual engine used in Section~\ref{sec:cf}, was a hard constraint on
+algorithm choice; across all seven candidates no model had a significantly higher
+AUC than XGBoost (DeLong tests among the competitive tree ensembles and the
+neural network, $p > 0.05$; only SVM was significantly worse, $p < 0.001$;
+Table~\ref{tab:algcompare}) \citep{DeLong1988}, so selecting XGBoost sacrifices no
+discernible discrimination while guaranteeing a well-supported recourse step. A pooled model
+carrying sex as a feature is competitive on discrimination (AUC 0.804 vs.\ 0.801
+for the stratified pair; Table~\ref{tab:pooled}), so the case for stratification
+does not rest on accuracy; it rests on the separate operating thresholds,
+recourse pathways and subgroup readouts that two models make explicit and a
+pooled model obscures.
+
+Probabilities were already well calibrated out of the box (Expected Calibration
+Error, ECE, $\approx 0.01$ for males and $0.006$ for females). Platt scaling
+\citep{Platt1999} left this essentially unchanged. The out-of-fold Brier score
+was identical before and after (0.132 male, 0.100 female) and ECE moved
+negligibly (male unchanged at 0.01; female 0.006 to 0.007;
+Figure~\ref{fig:calib}), so scaling conferred no measurable improvement and is
+retained only to keep every sex-stratified model on a common, explicitly
+calibrated footing. We report calibration following current guidance that treats
+it as the ``Achilles heel'' of predictive analytics
+\citep{VanCalster2019,Collins2015}. All downstream analyses use calibrated,
+leak-free out-of-fold predictions, so the recourse, concentration and boundary
+analyses that follow inherit the same calibrated probability scale rather than
+raw scores. Decision-curve analysis (DCA) quantifies clinical utility as net
+benefit across the plausible range of decision thresholds
+(Figure~\ref{fig:dca}). The treat-all strategy's net benefit falls below the
+model almost immediately and turns negative beyond a threshold probability of
+roughly 0.13, so across the operating range the model dominates treat-all. The
+model's net benefit also exceeds the treat-none default (zero) up to threshold
+probabilities of about 0.57 (male) and 0.48 (female). The model is therefore
+preferable to both trivial policies across the lower-threshold region relevant to
+prioritising a limited review capacity, which is the region the audit is
+concerned with.
+
+\begin{table}
+\tbl{Performance of final XGBoost models (held-out test set).}
+{\begin{tabular}{lcc} \toprule
+Metric & Male & Female \\ \midrule
+Accuracy          & 0.676 & 0.769 \\
+F1 score          & 0.467 & 0.451 \\
+AUC               & 0.772 & 0.821 \\
+PR-AUC            & 0.408 & 0.385 \\
+Brier score       & 0.132 & 0.098 \\
+Classification threshold & 0.22  & 0.21  \\ \bottomrule
+\end{tabular}}
+\tabnote{PR-AUC = area under the precision--recall curve. The classification
+threshold maximises F1 and is distinct from the DCA threshold range and the
+lift-based prioritisation boundary.}
+\label{tab:perf}
+\end{table}
+
+\begin{figure}
+\centering\includegraphics[width=\linewidth]{figures/fig_calibration_male_female.png}
+\caption{Reliability curves for the male (left) and female (right) models
+before and after Platt scaling. Points lie close to the diagonal in both
+panels, confirming that predicted probabilities can be read as risks on their
+nominal scale.}
+\label{fig:calib}
+\end{figure}
+
+\begin{figure}
+\centering\includegraphics[width=\linewidth]{figures/fig_decision_curve_male_female.png}
+\caption{Decision-curve analysis for the male (A) and female (B) models. The
+model's net benefit (solid) dominates the treat-all strategy (dashed) across the
+range and stays above the treat-none strategy (dotted, net benefit zero) up to a
+threshold of about 0.57 (male) and 0.48 (female), establishing clinical utility
+beyond discrimination and calibration alone over the prioritisation-relevant
+region.}
+\label{fig:dca}
+\end{figure}
+
+\subsection{Prioritisation segment and risk concentration}\label{sec:concentration}
+
+We define the priority (high-risk) segment as the largest top fraction of
+predicted risk with cumulative lift $\geq 2$, a pragmatic operating choice
+rather than a clinical convention: a programme willing to review a given share of
+its population at twice the base rate of case-finding sets the fraction, and the
+audit then reports the consequences of that choice. Cumulative lift declines
+monotonically as the reviewed fraction grows (Figure~\ref{fig:lift}); the
+lift-$\geq 2$ rule selects the top 25\% for males ($n = 2{,}500$, lift 2.04) and
+the top 40\% for females ($n = 5{,}242$, lift 2.06). The two fractions differ
+because male and female base rates and score distributions differ, which is
+precisely why a single pooled threshold would be inappropriate. This is a
+prioritisation rule for allocating scarce review capacity, not a diagnostic
+threshold, and it is distinct from both the F1-maximising classification
+threshold (Table~\ref{tab:perf}) and the DCA threshold range.
+
+The priority segment concentrates realised status sharply
+(Table~\ref{tab:concentration}, Figure~\ref{fig:capture}). The top 25\% of men
+by predicted risk contains 51\% of all male diabetes cases, and the top 40\% of
+women contains 82\% of all female cases, so that reviewing a minority of the
+population in score order recovers a large majority of cases. To confirm that
+this concentration reflects genuine risk information rather than the score merely
+re-expressing coarse demographics, we regress realised diabetes on a
+priority-segment indicator in a linear-probability model (LPM) with
+heteroskedasticity-robust (HC1) standard errors. We use an LPM because the
+coefficient on the segment indicator is directly interpretable as a
+percentage-point difference in realised prevalence, which is the quantity a
+governance reader needs; a logistic specification gives the same qualitative
+conclusion, and the fitted segment probabilities stay within the unit interval
+here, so the usual LPM caveat does not bite. The unadjusted realised-prevalence
+gap between segment and non-segment individuals is 26.5~pp for men and 23.8~pp
+for women; conditioning on age, household-income quartile and education, the
+segment still carries 18.5~pp (men) and 17.1~pp (women) higher realised
+prevalence (all $p < 0.001$), so roughly two-thirds of the raw gap survives
+adjustment for the obvious socioeconomic correlates. The classifier therefore
+adds risk information beyond coarse socioeconomic variables, and the score
+behaves as a usable risk signal rather than a merely ordinal ranking.
+
+\begin{figure}
+\centering\includegraphics[width=\linewidth]{figures/fig_lift_male_female.png}
+\caption{Cumulative lift as a function of the reviewed top fraction of the risk
+distribution, male (left) and female (right). The dashed line marks lift $= 2$;
+the shaded bars are the selected operating segments (top 25\% of men, top 40\% of
+women), the largest fractions still meeting the lift-$\geq 2$ rule.}
+\label{fig:lift}
+\end{figure}
+
+\begin{figure}
+\centering\includegraphics[width=\linewidth]{figures/fig_capture_curve.png}
+\caption{Cumulative share of realised diabetes cases captured as individuals are
+reviewed from highest to lowest predicted risk, by sex. Markers show the
+operating segments (top 25\% of men, top 40\% of women); the dotted line is
+random review.}
+\label{fig:capture}
+\end{figure}
+
+\subsection{Counterfactual explanation}\label{sec:cf}
+
+Where attribution methods such as SHAP \citep{Lundberg2017} report which features
+drove a prediction, they do not state what an individual would have to change, or
+to what value, to alter the decision; counterfactual explanation supplies exactly
+that actionable target \citep{Wachter2017,Mothilal2020}. Counterfactuals target
+the non-diabetic members of the priority segment, whose risk profiles resemble
+confirmed cases ($n = 1{,}527$ males, $3{,}787$ females) and for whom a credible
+recourse path is therefore most relevant. DiCE \citep{Mothilal2020} was run on a
+random sample of 100 individuals per sex and returned a feasible counterfactual
+(CF) for 84 males and 85 females. The 16 and 15 cases with no CF are not a random
+subset: they are concentrated among the most extreme high-risk individuals, for
+whom no change within the actionability caps reaches the lower-risk region. This
+matters for interpretation, because it means the reported mean reductions are
+computed over the cases where recourse was attainable at all and are, if
+anything, optimistic relative to the full high-risk cohort. The search respects
+the actionability tiers of Section~2.1: age, height, education, income and self-rated health are immutable;
+diet, physical activity, smoking and alcohol are freely actionable; and for
+individual $i$ with observed value $x_i$ the CF must lie in $[x_i - 15, x_i]$
+for waist circumference (cm) and in $[0.8\,x_i, x_i]$ for BMI and body weight,
+encoding the clinical fact that only reductions, and only bounded ones, are
+plausible recourse directions. These per-variable caps hold in every run but
+bound each variable separately, so a CF can cut waist circumference while
+leaving weight and BMI unchanged (Tables~\ref{tab:cf_male}--\ref{tab:cf_female});
+this exposes a coherence gap that per-variable feasibility cannot close, which
+Section~\ref{sec:coupled} addresses with coupled constraints. The best CF is the
+returned CF with the lowest predicted probability; risk reduction is the original
+minus the best-CF probability, in pp. Mean reductions are 7.7~pp (male) and
+6.3~pp (female). Targets are hypothetical states that explain the decision
+boundary and
+require clinical validation before any use; the audit treats them as objects to
+be screened for feasibility, not as advice to be issued.
+
+\subsection{Information-governance mapping}\label{sec:regmap}
+
+The final stage of the audit is a documentation layer that binds each pipeline
+component to the personal-information and AI-governance obligations it can help
+satisfy over the life-cycle of the personal information processed
+(Table~\ref{tab:govmap}). Because the case study uses Korean data, we take the
+primary jurisdiction to be Korea and enumerate its instruments first, treating
+other regimes as international reference points that show the mapping is not
+idiosyncratic to one legal system. Under Korean law, risk scoring on health data
+engages the processing conditions of the Personal Information Protection Act, and
+high-risk uses engage the duties of the Framework Act on Artificial Intelligence
+\citep{PIPA2023,KoreaAIAct2025}; the sex-stratified design engages fairness and
+purpose-limitation duties; the counterfactual component engages requirements for
+safeguards around, and meaningful information about, automated decisions, for
+which feasibility-screened counterfactuals are a concrete evidentiary artefact;
+and monitoring and re-audit engage ongoing-oversight duties. The same stage
+structure maps onto other regimes, namely the processing and automated-decision
+safeguards of the EU General Data Protection Regulation and the risk-tiered duties
+of the EU AI Act \citep{EUGDPRReg2018,EUAIAct2021,Voigt2017}, together with the
+international principles of the WHO guidance on the ethics and governance of AI for
+health \citep{WHO2021}. This cross-regime fit is what makes the mapping reusable
+rather than Korea-specific. We deliberately frame the automated-decision element as
+safeguards around such decisions rather than a ``right to an explanation'',
+whose existence and scope under GDPR Article~22 remain legally contested
+\citep{Wachter2017,Goodman2017}. We also distinguish this audit from a statutory
+conformity assessment: where a regime (such as the EU AI Act) mandates a
+pre-market conformity assessment for high-risk AI, the audit is not a substitute
+for it but a source of the subgroup-performance, calibration and recourse evidence
+such an assessment, or an internal oversight committee, must weigh. We treat the
+whole stage as a structured information-governance analysis that identifies where a
+component can supply evidence towards an obligation
+over the information life-cycle, not as a determination of legal compliance
+\citep{Goodman2017,Vokinger2021,Martin2019}. The purpose of the stage within the
+audit is to ensure that, by the time a candidate model reaches an oversight
+committee, the evidence each obligation calls for has already been generated and
+filed as part of the pipeline rather than reconstructed after the fact; the
+specific statutory instruments will vary by jurisdiction, and the method is to
+enumerate them for the deploying setting and attach each to the stage that
+produces its evidence. The mapping is thus a reusable template, a set of
+stage-to-obligation bindings rather than a jurisdiction-specific compliance
+checklist, which is what allows it to transfer across health systems even though
+the governing statutes do not.
+
+\subsection{Reproducibility}
+
+All analyses are self-contained notebooks with a fixed seed
+(\texttt{random\_state = 42}). Code is available at
+\url{https://github.com/miyang0628/pre-deployment-audit-method}, and KNHANES data
+are available from the Korea Disease Control and Prevention Agency.
+
+%%=========================== RESULTS ================================
+\section{The audit instantiated: results}\label{sec:results}
+
+\subsection{Discrimination, calibration and signal value}
+
+Held-out discrimination was good and better in females (AUC 0.821) than males
+(0.772), with well-calibrated probabilities in both (Table~\ref{tab:perf},
+Figure~\ref{fig:calib}); decision-curve analysis confirmed positive net benefit
+across the prioritisation-relevant threshold range. The sex gap in discrimination
+is consistent with the epidemiology: Korean men have both higher diabetes
+prevalence and a more heterogeneous risk profile, developing disease across a
+wider range of body-mass and fat-distribution phenotypes, so the anthropometric
+and lifestyle features separate cases from non-cases less cleanly in men than in
+women \citep{Kahn2014,WHO2004}. The same heterogeneity plausibly underlies the
+wider, less stable male operating boundary reported in Section~3.6, giving a
+single coherent reading of the male results: the score carries genuine but
+noisier information in men, which the audit flags for recalibration rather than
+treating as uniform. The classifier also concentrates realised disease status
+sharply, establishing that the score is a usable risk signal rather than an
+ordinal ranking (Section~\ref{sec:concentration}, Table~\ref{tab:concentration}).
+
+\subsection{Out-of-time validation}
+
+Refitting on the 2020--2022 waves and testing on 2023--2024 gave AUCs of 0.766
+for males and 0.812 for females, declines of 0.006 and 0.009 from the
+random-split models. Discrimination is therefore stable across survey years, a
+property the audit records for change control and that bears directly on how
+often re-fitting is likely to be triggered after deployment.
+
+\subsection{Distributional incidence and reliability by socioeconomic
+stratum}\label{sec:distrib}
+
+The audit's distinctive readout is not aggregate performance but how performance
+and flagging are distributed. Calibration, assessed within household-income
+quartiles, is adequate on average but visibly noisier in the lowest quartile,
+where the reliability curve departs most from the diagonal in both sexes
+(Figure~\ref{fig:reliab}). Two mechanisms compound this. First, the lowest
+income quartile is under-represented in the complete-case sample because
+listwise-deletion attrition was heaviest there (Section~2.1), so the model has
+seen fewer such individuals. Second, within-stratum calibration error and the
+higher flagging rate in older, lower-income strata coincide, so the group that
+is flagged most often is also the group for which the probability attached to the
+flag is least reliable. Neither gradient is visible in the pooled calibration of
+Figure~\ref{fig:calib}; both are exactly the kind of subgroup behaviour a
+pre-deployment audit exists to surface, and both are reported to the governance
+body as findings to be accepted, mitigated, or monitored rather than silently
+carried into service \citep{Obermeyer2019,Thomasian2021}.
+
+\begin{figure}
+\centering\includegraphics[width=\linewidth]{figures/fig_reliability_by_income.png}
+\caption{Reliability curves by household-income quartile for the male (left) and
+female (right) models. Calibration is adequate on average but noisiest in the
+lowest income quartile, the stratum most affected by complete-case attrition and
+most often flagged. These are the two gradients the distributional readout is
+designed to make visible before deployment.}
+\label{fig:reliab}
+\end{figure}
+
+\subsection{Counterfactual recourse and the feasibility constraint}
+
+On 40 evaluation cases, DiCE supplied a numeric target in 32 cases and SHAP in
+none (Table~\ref{tab:comparison}). The feature sets highlighted by the two
+methods barely overlap (mean Jaccard 0.115), because SHAP's top feature was the
+immutable variable age in every single case. Attribution correctly identified
+the dominant risk driver, but that driver is one no individual can act on. Only
+counterfactuals indicate what to change, and to what value, which is the
+information recourse requires, and this difference is a property of the two
+method families rather than of this dataset. Across the evaluation cases the
+achievable risk reductions are modest and right-skewed: most best-CFs move an
+individual a little way below the boundary, with a thin tail of larger reductions
+(Figure~\ref{fig:cfdist}), and the male distribution is slightly heavier-tailed
+than the female one. The representative counterfactuals
+(Tables~\ref{tab:cf_male}--\ref{tab:cf_female}) expose the coherence problem
+directly: a 14.4~cm waist reduction is returned with weight and BMI unchanged,
+which is not anthropometrically plausible, and a female case returns a 74\% cut
+in carbohydrate intake, far outside any sustained dietary change. Per-variable
+feasibility caps are satisfied in both cases; the implausibility is a
+joint one, which motivates the coupled constraints below. Two caveats
+qualify how these targets should be read. First, the dietary inputs derive from
+single-day recall and carry substantial measurement error, so a large indicated
+change on a nutrition variable may partly reflect noise rather than a genuine
+decision boundary. Second, because the outcome is dominated by already-diagnosed,
+managed disease (Section~\ref{sec:limits}), a counterfactual that lowers predicted
+risk may be moving an individual toward the profile of a treated, controlled
+patient rather than describing a preventive path; the targets explain the
+classifier, and are not clinical recommendations.
+
+\begin{figure}
+\centering\includegraphics[width=\linewidth]{figures/fig_counterfactual_distribution.png}
+\caption{(A) Best-CF versus original predicted risk for each evaluated
+individual; all points fall below the diagonal, so every returned CF lowers risk,
+but most do so modestly. (B) Distribution of achievable risk reduction
+(original minus best-CF probability) by sex, with means marked. Reductions are
+small and right-skewed, bounding the optimism of unconstrained recourse.}
+\label{fig:cfdist}
+\end{figure}
+
+\subsection{Counterfactuals under coupled feasibility constraints}\label{sec:coupled}
+
+We applied a coupled-feasibility filter that encodes the physiological
+relationships the per-variable caps ignore: any waist reduction must be matched
+by a commensurate weight reduction, the CF BMI must be consistent with CF weight
+and height, and carbohydrate intake may fall by at most 30\%. The filter is
+applied post hoc to the counterfactuals DiCE returned, retaining those that
+remain coherent and still reduce predicted risk. Among the cases for which DiCE
+returned any CF, 67\% (male) and 69\% (female) retained at least one
+coherent risk-reducing CF, so the filter removes implausible profiles
+without eliminating recourse for roughly two-thirds of individuals. The price is
+magnitude: the mean risk reduction among retained cases fell from 7.7 to 4.0~pp
+for males and from 6.3 to 4.4~pp for females, roughly halving the already-modest
+achievable benefit. This is the paper's central cautionary quantity. The recourse
+literature's implicit promise, that a counterfactual names an achievable path to
+a better outcome, holds only after coherence is enforced, and enforcing it shows
+the achievable paths to be real but smaller, and available to fewer individuals,
+than unconstrained search suggests. A feasibility-constrained pipeline therefore
+yields fewer and smaller but credible targets, and the filter should be applied
+before any target is communicated to an individual \citep{Karimi2022,Ustun2019}.
+
+\subsection{Boundary stability and inter-model consistency}
+
+Bootstrapping the test set (2{,}000 resamples), the female operating boundary was
+stable (median top fraction 0.40; 95\% interval 0.30--0.45) whereas the male
+boundary was wide and unstable (median 0.20; 0.10--0.35), which points to the
+male cut-off needing recalibration on the deploying programme's own population.
+For a small probe of inter-model agreement ($n = 10$ cases per sex) we compared
+the features changed by DiCE across XGBoost, CatBoost and LightGBM using mean
+pairwise Jaccard similarity; agreement was moderate for females (0.422) and low
+for males (0.128) (Figure~\ref{fig:robust}). These two analyses rest on small
+samples and are intended to demonstrate that the audit can surface
+operating-point instability and cross-model disagreement, not to estimate their
+magnitude precisely; even as demonstrations they indicate that, where such
+instability is present, recourse recommendations should be aggregated across
+models before any profile is shown to an individual \citep{Steyerberg2019}.
+
+\begin{figure}
+\centering\includegraphics[width=\linewidth]{figures/fig_robustness.png}
+\caption{Inter-model consistency of changed-feature sets across 20 cases. (A)
+Per-case mean pairwise Jaccard similarity by sex (dashed lines: means). (B)
+Distribution by sex.}
+\label{fig:robust}
+\end{figure}
+
+%%=========================== DISCUSSION =============================
+\section{Discussion and conclusion}\label{sec:discuss}
+
+\subsection{Principal findings}
+
+The pipeline is a worked example of managing three governance risks, each bound to
+the audit stages that produce evidence about it. Model risk is controlled through
+algorithm selection, calibration, decision-curve and inter-model checks,
+out-of-time validation and subgroup analysis. These checks are informative
+precisely where they expose weaknesses: low male inter-model consistency, an
+unstable male prioritisation boundary and weaker, noisier calibration for
+lower-income individuals are issues a programme must see and manage before
+deployment, not discover afterwards. Interpretability risk is addressed through
+counterfactual explanation, and information-governance risk through the
+component-level mapping. Counterfactuals convert opaque scores into individual
+target information that attribution cannot provide (SHAP named the immutable
+variable age as the top driver in every case, which is diagnostic but not
+actionable), but their binding limitation is feasibility, not specificity:
+enforcing coherence roughly halved achievable risk reductions and left a coherent
+target for only about two-thirds of individuals, which qualifies the recourse
+literature's optimism and implies that model-derived targets should be presented
+as illustrative risk-tier benchmarks paired with professional guidance rather than
+issued as instructions. The recurring theme is that the
+audit is most valuable exactly where it is least flattering, converting what would
+otherwise be undisclosed subgroup behaviour into explicit, documented findings a
+governance body can act on.
+
+\subsection{Relation to the state of the art}
+
+The method is deliberately assembled from accepted components, and its novelty
+is in their composition into an executable pre-deployment audit, not in any one
+technique. Against reporting standards such as TRIPOD and TRIPOD+AI
+\citep{Collins2015,Collins2024}, which tell authors what to report, the audit is
+run by the deploying organisation on a specific candidate model and emits a
+per-subgroup evidence dossier rather than a manuscript checklist. Against
+responsible-ML roadmaps \citep{Wiens2019}, which describe the life-cycle of safe
+translation at the level of principles and team roles, it supplies a concrete,
+reproducible instrument for the pre-authorisation step. Against deployment-time
+communication artefacts such as Model Facts labels \citep{Sendak2020}, which
+standardise how an already-approved model is presented to clinicians, it
+operates one step earlier, generating the subgroup discrimination, calibration,
+error-rate and recourse evidence that such a label would summarise and that an
+oversight committee needs in order to approve the model at all.
+
+The closest precedents are themselves auditing frameworks, and the contrast with
+them is instructive. The medical algorithmic audit \citep{Liu2022MedicalAudit}
+offers a qualitative, task-centred process for anticipating error modes and
+assigns shared responsibility to developers and users; the present method can be
+read as one quantitative instantiation of that spirit for the specific case of
+top-$k$ risk prioritisation, replacing a checklist of error categories with
+computed subgroup and recourse readouts. The end-to-end internal auditing
+framework of \citet{Raji2020} embeds audit artefacts across the whole
+development life-cycle for AI systems in general; our contribution is narrower
+and more operational, specifying precisely which artefacts a risk-stratification
+model yields and showing that all of them fall out of the held-out predictions a
+development team already produces. Health-equity-life-cycle frameworks
+\citep{Thomasian2021} ask the right evaluative questions about equity but leave
+the measurement to the implementer; the distributional-incidence and
+reliability-by-stratum readouts here are a concrete answer to ``measured how?''.
+In short, the prior work establishes that pre-deployment auditing should happen
+and roughly what it should consider; this paper contributes a reproducible way to
+actually compute it for a common and high-stakes class of models.
+
+\subsection{Implications for informatics practice}\label{sec:practice}
+
+For an informatics team, the audit changes what is handed to an oversight
+committee and when. In the common workflow, a development team reports aggregate
+discrimination and calibration and the committee is asked to approve on that
+basis; subgroup behaviour and recourse feasibility, if examined at all, surface
+only after deployment. The audit front-loads them: the committee receives, before
+authorisation, the subgroup discrimination and error-rate readout, the calibration
+curves by stratum, the feasibility-screened recourse evidence, and the
+stage-to-obligation mapping, as one dossier produced by the same pipeline that
+built the model. Three practical points follow. First, every element of the
+dossier is derivable from the held-out predictions already generated for
+aggregate validation, so the audit adds organisation and discipline rather than a
+new data-collection burden. Second, the audit is informative precisely where it is
+uncomfortable: in the case study it exposed weaker discrimination for
+lower-socioeconomic individuals, an unstable male operating boundary and low
+inter-model agreement, each of which is an actionable finding a committee can
+require to be addressed or monitored. Third, model-derived recourse targets should
+not reach an individual unfiltered; because enforcing feasibility roughly halved
+achievable risk reductions, targets should be presented as illustrative risk-tier
+benchmarks and paired with professional guidance, which is itself a documentable
+control the audit can record \citep{Karimi2022,Kordzadeh2022}.
+
+\subsection{Person-centred governance and equity}\label{sec:equity}
+
+The audit is person-centred by design: it is built around the individual's
+interest in being scored reliably, in understanding why they were flagged, and in
+being offered recourse that is actually achievable. These interests are unevenly
+served when discrimination and recourse feasibility vary by subgroup, which is
+why the distributional and feasibility readouts are part of the audit rather than
+optional extras. The equity contribution of the method, for a single deploying
+programme, is to make these subgroup differences visible before use, so that a
+governance body can decide whether they are acceptable for its population and can
+attach monitoring where they are not \citep{Veinot2018,Sieck2021}. We make no
+claim that surfacing the differences resolves them; the audit informs a human
+decision rather than substituting for it.
+
+To make that human decision concrete rather than open-ended, the audit's outputs
+can be read against a short set of acceptance questions that an oversight body
+answers explicitly and records in the dossier: (i) is the subgroup with the
+highest flagging rate also the one with the weakest calibration or discrimination,
+and if so is that gap within a pre-agreed tolerance; (ii) does feasible recourse
+exist for a comparable share of individuals across subgroups, or is the
+feasibility screen removing targets disproportionately in one group; (iii) is any
+equity-relevant stratum under-represented in the development data, and does that
+under-representation fall on the same group the score disadvantages; and (iv) for
+each gap judged not acceptable, what monitoring trigger or mitigation is attached
+before authorisation. The audit does not set the tolerances, which are a matter
+for the deploying programme and its population, but it supplies the quantities
+each question needs, which is the specific sense in which it operationalises
+equity review rather than merely invoking it.
+
+\subsection{Generalisability across outcomes and health systems}\label{sec:generalis}
+
+Transferring the framework to another health or social-care system does not
+transfer the model: the classifier and its operating thresholds are
+population-specific and must be refitted on local data, and prevalence-dependent
+quantities (the priority-segment boundary, flagging rates and the error-rate
+gaps) will differ. What transfers is the audit structure itself: the stage
+sequence of Figure~\ref{fig:workflow}, the distributional and error-rate readouts
+by whichever equity-relevant strata a jurisdiction recognises, the
+feasibility-constrained recourse step, and the mapping of stages to that
+jurisdiction's own information-governance obligations.
+
+The structure applies wherever a score sets a fixed operating fraction that then
+meets groups with different base rates. In clinical settings these include
+hospital-readmission triage, early-deterioration warning and clinic no-show
+prediction. Equally within the remit of this journal are social-care uses, where
+the same top-$k$ logic governs the prioritisation of home visits, the targeting
+of preventive or safeguarding engagement, and the allocation of limited
+caseworker capacity. In those settings the ``outcome'' may be a need rather than
+a diagnosis, the actionable features are social and environmental rather than
+anthropometric, and the equity-relevant strata may be defined by deprivation,
+geography or care status. Even so, the three additions, namely who is flagged and
+for whom the score is least accurate, whether the recommended recourse is feasible,
+and which governance obligation each stage serves, are exactly the questions a
+social-care oversight body must answer before a tool decides who receives scarce
+human attention. The feasibility screen is if anything more important there,
+because social-care recourse (``engage with this service'', ``change this
+circumstance'') is frequently constrained by factors outside the individual's
+control, so a counterfactual that ignores feasibility is not merely optimistic
+but potentially unjust.
+
+\subsection{Limitations}\label{sec:limits}
+
+First, the outcome is prevalent, diagnosed-inclusive diabetes on cross-sectional
+data, so the classifier stratifies present status rather than predicting
+incidence; all counterfactuals rest on cross-sectional associations, and whether
+projected reductions would materialise under an actual intervention requires
+longitudinal validation, since a cross-sectional contrast is not a causal effect
+\citep{Prosperi2020}. This limitation is more specific than cross-sectionality
+alone, and it bears directly on the recourse step. In this sample almost all
+diabetes is already diagnosed: of the individuals meeting the biochemical
+criteria, about 98\% also carry a physician diagnosis or glucose-lowering
+treatment, and only a handful are biochemically positive but undiagnosed. The
+classifier is therefore learning, in large part, the anthropometric and lifestyle
+profile of managed, already-diagnosed disease, within which diet and weight
+may reflect post-diagnosis behaviour change rather than antecedent risk, a
+reverse-causation pathway. A sensitivity analysis that restricts the outcome to
+undiagnosed biochemical diabetes is uninformative here precisely because so few
+such cases remain (held-out discrimination collapses to chance), which is itself
+the finding: on these data the score cannot be interpreted as an undiagnosed-risk
+detector, and the counterfactuals should be read as explanations of the managed
+disease boundary rather than as prospective prevention advice. We regard this as a
+property the audit correctly surfaces, since the outcome definition determines what
+the ``risk'' is, rather than a defect hidden by it, and a deployment aimed at
+incident risk would require an incident outcome and longitudinal data. Second, analyses are unweighted and complete-case and the
+data come from one country, so estimates are not population estimates and models
+must be retrained elsewhere; crucially, complete-case attrition is patterned by
+income, so the very stratum the equity readout scrutinises is the one the sample
+under-represents. Under a missing-at-random assumption within income stratum the
+reported gradients would be broadly unbiased; if, as is plausible, the dropped
+poorest-quartile records are also those with the least complete care contact and
+the noisiest measurement, the true calibration gap in that stratum is likely
+larger than observed, making our equity readout a conservative lower bound
+rather than an overstatement. We cannot adjudicate the missingness mechanism with
+these data, and flag it as a first-order target for any deploying programme.
+Third,
+the counterfactual and boundary-stability samples are small and their results are
+illustrative rather than definitive; the inter-model consistency and boundary
+analyses should be read as demonstrations that the audit can detect
+instability, not as precise estimates of it. Fourth, the coupled-feasibility
+filter is a post hoc screen, and building joint anthropometric constraints and
+realistic multi-year behavioural trajectories directly into the counterfactual
+search is a clear priority for future work. Fifth, we deliberately make no
+economic claim: translating flagging and recourse into cost or health-outcome
+consequences would require budget-impact and cost-effectiveness analysis that is
+out of scope here \citep{Drummond2015}. We therefore frame the contribution as an
+auditable methods-and-governance template rather than a validated screening
+instrument, and the diabetes application as a worked demonstration of that
+template rather than a deployable diabetes tool.
+
+\subsection{Conclusion}
+
+An integrated, auditable pipeline linking risk classification, calibration,
+counterfactual recourse and governance mapping is technically feasible and
+produces decision-ready, per-subgroup evidence before deployment. By making
+model performance, its distributional effects and its governance obligations
+explicit and auditable component by component, the method offers health and
+social care providers, informaticians and oversight bodies a transparent,
+reusable basis for assessing whether, and for whom, AI-based risk stratification
+can be deployed.
+
+\section*{Disclosure statement}
+No potential conflict of interest was reported by the authors.
+
+\section*{Funding}
+This research received no specific grant from any funding agency in the public,
+commercial or not-for-profit sectors.
+
+\section*{Data availability statement}
+The data that support the findings of this study are the Korea National Health
+and Nutrition Examination Survey (KNHANES, 2020--2024), a publicly available
+dataset released by the Korea Disease Control and Prevention Agency and
+obtainable from its official repository. Analysis code is available at
+\url{https://github.com/miyang0628/pre-deployment-audit-method}.
+
+%%=========================== SUPPORTING TABLES =====================
+\begin{table}
+\tbl{Stage-to-obligation mapping: what evidence each audit stage supplies
+towards information-governance and AI-governance obligations. The mapping is a
+reusable template; the statutory instruments named are illustrative of one
+jurisdiction and are enumerated afresh for each deploying setting.}
+{\begin{tabular}{p{3.0cm}p{4.2cm}p{4.3cm}} \toprule
+Audit stage & Evidence produced & Obligation supported \\ \midrule
+Risk classification & Discrimination, PR-AUC, algorithm-selection record &
+Accuracy/robustness of high-risk AI; processing of health data \\
+Calibration & Reliability curves, ECE, Brier score & Fitness-for-purpose;
+meaningful risk communication \\
+Distributional incidence & Flagging rate and error rate by stratum &
+Non-discrimination; fairness; purpose limitation \\
+Counterfactual recourse & Feasibility-screened individual targets & Information
+about, and safeguards around, automated decisions \\
+Governance mapping \& monitoring & Dossier, re-audit schedule, change-control
+triggers & Quality management; post-market surveillance \\ \bottomrule
+\end{tabular}}
+\tabnote{Illustrative instruments for the case-study jurisdiction include
+\citet{EUGDPRReg2018,EUAIAct2021,PIPA2023,KoreaAIAct2025}; see
+\citet{WHO2021} for international health-AI governance principles.}
+\label{tab:govmap}
+\end{table}
+
+\begin{table}
+\tbl{Risk concentration and segment regressions (full sample, out-of-fold
+calibrated predictions).}
+{\begin{tabular}{lcc} \toprule
+ & Male & Female \\ \midrule
+Priority segment (top fraction)             & 25\%  & 40\%  \\
+Realised prevalence, in-segment             & 38.9\% & 27.8\% \\
+Realised prevalence, out-of-segment         & 12.4\% & 4.0\%  \\
+Lift                                        & 2.04  & 2.06  \\
+Case capture rate (share of all cases)      & 51.1\% & 82.2\% \\
+Segment effect, LPM (pp)                    & 26.5  & 23.8  \\
+Segment effect, LPM $+$ controls (pp)       & 18.5  & 17.1  \\ \bottomrule
+\end{tabular}}
+\tabnote{Realised outcome is confirmed diabetes. LPM = linear probability model
+with heteroskedasticity-robust (HC1) standard errors; controls are age,
+household-income quartile and education. All segment effects have $p < 0.001$.}
+\label{tab:concentration}
+\end{table}
+
+\begin{table}
+\tbl{Representative counterfactual: male, age 69 (all features).}
+{\begin{tabular}{lcc} \toprule
+Variable & Original & Best CF \\ \midrule
+Waist circumference (cm) & 86.2 & 71.8 \\
+Body weight (kg) & 64.2 & 64.2 \\
+BMI (kg/m$^2$) & 21.8 & 21.8 \\
+Predicted probability & 0.529 & 0.190 \\
+Risk reduction (pp) & --- & 33.9 \\ \bottomrule
+\end{tabular}}
+\tabnote{The 14.4~cm waist reduction respects the cap, but weight and BMI are
+unchanged, so the profile is not anthropometrically coherent.}
+\label{tab:cf_male}
+\end{table}
+
+\begin{table}
+\tbl{Representative counterfactual: female, age 67 (changed features and BMI).}
+{\begin{tabular}{lcc} \toprule
+Variable & Original & Best CF \\ \midrule
+Waist circumference (cm) & 87.4 & 73.9 \\
+Carbohydrate (g) & 362.8 & 95.3 \\
+BMI (kg/m$^2$) & 23.6 & 23.6 \\
+Predicted probability & 0.346 & 0.084 \\
+Risk reduction (pp) & --- & 26.2 \\ \bottomrule
+\end{tabular}}
+\tabnote{All other features are unchanged. The 74\% cut in carbohydrate intake
+lies far outside typical sustained dietary change.}
+\label{tab:cf_female}
+\end{table}
+
+\begin{table}
+\tbl{SHAP vs.\ DiCE comparison (40 cases).}
+{\begin{tabular}{lccccc} \toprule
+& Numeric target & D3 (1--5) & D7 (1--5) & Top feature & Recourse target \\ \midrule
+SHAP & 0/40  & 1.82 & 3.79 & age (40/40) & Not supplied \\
+DiCE & 32/40 & 1.93 & 3.39 & ---         & Supplied \\ \bottomrule
+\end{tabular}}
+\tabnote{Feature overlap (Jaccard, SHAP top three vs.\ DiCE changed features)
+$= 0.115$.}
+\label{tab:comparison}
+\end{table}
+
+\begin{table}
+\tbl{Model performance across seven algorithms (held-out test set).}
+{\begin{tabular}{lccccc} \toprule
+Model & Accuracy & F1 & AUC & PR-AUC & Brier \\ \midrule
+\multicolumn{6}{l}{Male subsample} \\
+XGBoost      & 0.676 & 0.467 & 0.772 & 0.408 & 0.132 \\
+CatBoost     & 0.694 & 0.470 & 0.772 & 0.414 & 0.132 \\
+LightGBM     & 0.669 & 0.475 & 0.768 & 0.402 & 0.133 \\
+NeuralNet    & 0.688 & 0.460 & 0.768 & 0.401 & 0.133 \\
+RandomForest & 0.704 & 0.477 & 0.767 & 0.402 & 0.133 \\
+ExtraTrees   & 0.722 & 0.461 & 0.766 & 0.399 & 0.134 \\
+SVM          & 0.698 & 0.417 & 0.707 & 0.352 & 0.145 \\ \midrule
+\multicolumn{6}{l}{Female subsample} \\
+XGBoost      & 0.769 & 0.451 & 0.821 & 0.385 & 0.098 \\
+CatBoost     & 0.769 & 0.446 & 0.821 & 0.379 & 0.098 \\
+RandomForest & 0.773 & 0.453 & 0.821 & 0.370 & 0.098 \\
+NeuralNet    & 0.763 & 0.441 & 0.820 & 0.368 & 0.098 \\
+LightGBM     & 0.767 & 0.451 & 0.819 & 0.374 & 0.098 \\
+ExtraTrees   & 0.794 & 0.440 & 0.814 & 0.368 & 0.099 \\
+SVM          & 0.728 & 0.356 & 0.712 & 0.268 & 0.112 \\ \bottomrule
+\end{tabular}}
+\tabnote{All seven candidate algorithms are shown. XGBoost was selected for DiCE
+compatibility; among the tree ensembles and the neural network no model had a
+significantly higher AUC (DeLong tests, $p > 0.05$), while XGBoost outperformed
+SVM ($p < 0.001$) \citep{DeLong1988}. Rows are ordered by AUC within each
+subsample.}
+\label{tab:algcompare}
+\end{table}
+
+\begin{table}
+\tbl{Sex-stratified vs.\ pooled model (held-out test set).}
+{\begin{tabular}{llccc} \toprule
+Specification & Scope & AUC & PR-AUC & Brier \\ \midrule
+Sex-stratified & Male       & 0.771 & 0.409 & 0.132 \\
+(two models)   & Female     & 0.821 & 0.386 & 0.098 \\
+               & Both sexes & 0.801 & 0.395 & 0.113 \\ \midrule
+Pooled (sex as a feature) & Both sexes & 0.804 & 0.392 & 0.113 \\ \bottomrule
+\end{tabular}}
+\tabnote{Same 16 predictors, tuned hyperparameters and train/test partition
+(seed 42). The pooled model is within 0.005 AUC of the stratified models.}
+\label{tab:pooled}
+\end{table}
+
+\bibliographystyle{tfcad}
+\bibliography{refs_ihsc}
+
+\end{document}

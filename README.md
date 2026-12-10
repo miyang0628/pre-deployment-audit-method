@@ -38,7 +38,13 @@ notebooks/
 models/                                Trained XGBoost and Platt calibrators
 results/figures/                       Audit figures (PNG/PDF)
 results/tables/                        Audit result tables (CSV)
+manuscript/                            LaTeX source and compiled PDF of the paper
 ```
+
+The `manuscript/` directory contains the full LaTeX source (`manuscript.tex`,
+`refs_ihsc.bib`, and the Taylor & Francis `interact` class and style files) and the
+compiled `manuscript.pdf`. It compiles with `pdflatex -> bibtex -> pdflatex ->
+pdflatex`.
 
 ## Data
 
